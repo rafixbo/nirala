@@ -1,16 +1,43 @@
 {
   "name": "nirala-desktop",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Nirala desktop app (Windows .exe, unsigned)",
   "main": "main.js",
   "license": "MIT",
-  "scripts": { "start": "electron .", "dist:win": "electron-builder --win portable" },
-  "devDependencies": { "electron": "^33.2.0", "electron-builder": "^25.1.8" },
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable",
+    "dist:linux": "electron-builder --linux AppImage tar.gz"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
   "build": {
     "appId": "app.nirala.companion",
     "productName": "Nirala",
-    "files": ["main.js", "../public/**/*"],
-    "win": { "target": "portable" },
-    "portable": { "artifactName": "Nirala-${version}-portable.exe" }
+    "files": [
+      "main.js",
+      {
+        "from": "../public",
+        "to": "public"
+      }
+    ],
+    "win": {
+      "target": "portable"
+    },
+    "portable": {
+      "artifactName": "Nirala-${version}-portable.exe"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Utility"
+    },
+    "appImage": {
+      "artifactName": "Nirala-${version}.AppImage"
+    }
   }
 }

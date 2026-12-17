@@ -1,6 +1,6 @@
 {
   "name": "nirala",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Nirala — fully private, local-first AI companion for PC and phone. Encrypted .brain memory vault, offline brain, local LLM tiers, proactive mutual-friend dynamics.",
   "license": "MIT",
   "scripts": {

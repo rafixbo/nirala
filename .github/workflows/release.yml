@@ -21,8 +21,26 @@ jobs:
         with:
           name: nirala-windows-exe
           path: desktop/dist/*.exe
+  linux-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build Linux AppImage + tarball
+        working-directory: desktop
+        run: |
+          npm install
+          npm run dist:linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nirala-linux
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.tar.gz
   release:
-    needs: windows-exe
+    needs: [windows-exe, linux-package]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +51,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: nirala-windows-exe
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: nirala-linux
           path: release-assets
       - name: Package source tarball + checksums
         run: |
