@@ -1,6 +1,6 @@
 {
   "name": "nirala-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Nirala desktop app (Windows .exe, unsigned)",
   "main": "main.js",
   "license": "MIT",

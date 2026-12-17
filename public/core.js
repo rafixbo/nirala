@@ -19,7 +19,7 @@
   function defaultState(){
     return {
       version:1, createdAt:nowISO(),
-      profile:{ userName:"", companionName:"Nirala", language:"en", theme:"dark" },
+      profile:{ userName:"", callUser:"", companionName:"Nirala", presentation:"girl", avatarStyle:"soft", voice:"warm", language:"en", theme:"dark", onboarded:false },
       consent:{ identity:true, people:true, preferences:true, routines:true, goals:true, dates:true, feelings:true, stories:true, health:false, work:true },
       memories:[], messages:[], journal:[], checkins:[],
       settings:{ mode:"offline", endpoint:"http://127.0.0.1:11434/v1", model:"llama3.2:3b", ventMode:false, voice:false, autoLockMin:15, askQuestions:true, questionEvery:4, onlineResearch:false },
@@ -131,6 +131,7 @@
     return found;
   }
   function learnFromMessage(state,text){
+    observeUser(state,text);
     const learned=[];
     for(const f of extractMemories(text)){
       const r=addMemory(state,{...f,source:"chat"});
@@ -638,6 +639,120 @@
     return "feat: implement the approved change";
   }
 
+
+  /* ---------- Onboarding identity (personality is auto, never selected) ---------- */
+  const NAME_SUGGESTIONS={girl:["Nirala","Maya","Nila","Arohi","Tara"],boy:["Nirala","Arin","Rayan","Nabil","Tanim"]};
+  function applyOnboarding(state,choice){
+    const c=choice||{};
+    state.profile.presentation=c.presentation==="boy"?"boy":"girl";
+    state.profile.companionName=clean(c.companionName)||"Nirala";
+    state.profile.userName=clean(c.userName).split(" ")[0]||state.profile.userName;
+    state.profile.callUser=clean(c.callUser)||state.profile.userName;
+    state.profile.avatarStyle=clean(c.avatarStyle)||"soft";
+    state.profile.voice=clean(c.voice)||"warm";
+    if(["en","bn","banglish"].includes(c.language)) state.profile.language=c.language==="banglish"?"en":c.language;
+    state.profile.onboarded=true;
+    if(state.profile.userName) addMemory(state,{category:"identity",key:"name",value:clean(c.userName),source:"onboarding"});
+    return state.profile;
+  }
+
+  /* ---------- Adaptive personality + calibration (auto-fit) ---------- */
+  function ensureAdaptive(state){
+    state.adaptive=state.adaptive||{style:{avgLength:40,humor:0.3,energy:0.5,language:"en",topics:{},comfort:0.5},
+      calibration:{tone:0.6,teasing:0.3,frequency:0.5,support:"listen",landed:0,missed:0},history:[]};
+    return state.adaptive;
+  }
+  function observeUser(state,text){
+    const a=ensureAdaptive(state); const t=String(text||"");
+    const n=a.history.length+1;
+    a.style.avgLength=Math.round((a.style.avgLength*(n-1)+t.length)/n);
+    if(/haha|lol|😂|হাসি/.test(t)) a.style.humor=Math.min(1,a.style.humor+0.05);
+    if(/!{2,}|[A-Z]{6,}/.test(t)) a.style.energy=Math.min(1,a.style.energy+0.05);
+    if(t.length<15) a.style.energy=Math.max(0,a.style.energy-0.02);
+    a.style.language=detectLanguage(t);
+    for(const topic of ["study","exam","music","football","coding","family","food","movie"]){
+      if(new RegExp(topic,"i").test(t)) a.style.topics[topic]=(a.style.topics[topic]||0)+1;
+    }
+    if(t.length>120) a.style.comfort=Math.min(1,a.style.comfort+0.04);
+    a.history.push({at:nowISO(),length:t.length,mood:detectMood(t),language:a.style.language});
+    if(a.history.length>200) a.history=a.history.slice(-200);
+    // calibrate: fit teasing/tone to user, friendly only, capped
+    a.calibration.teasing=Math.min(0.6,0.15+a.style.humor*0.5);
+    a.calibration.tone=0.4+a.style.comfort*0.4;
+    a.calibration.support=detectMood(t)==="stressed"?"encourage":detectMood(t)==="lonely"?"listen":"chat";
+    return a;
+  }
+  function recordFeedback(state,landed){
+    const a=ensureAdaptive(state);
+    if(landed){ a.calibration.landed+=1; }
+    else{ a.calibration.missed+=1;
+      a.calibration.teasing=Math.max(0,a.calibration.teasing-0.1);
+      a.calibration.frequency=Math.max(0.1,a.calibration.frequency-0.1); }
+    return a.calibration;
+  }
+  function personalitySnapshot(state){
+    const a=ensureAdaptive(state); const self=ensureSelf(state);
+    const topTopics=Object.entries(a.style.topics).sort((x,y)=>y[1]-x[1]).slice(0,3).map(x=>x[0]);
+    return {traits:self.traits,style:a.style,calibration:a.calibration,topTopics,
+      summary:"Warmth "+Math.round(self.traits.warmth*100)+"%, playfulness "+Math.round(self.traits.playfulness*100)+
+      "%, curiosity "+Math.round(self.traits.curiosity*100)+"%; fits your "+a.style.language+
+      " style"+(topTopics.length?(", loves talking about "+topTopics.join(", ")):"")+"."};
+  }
+
+  /* ---------- MCP / access center (default: no access) ---------- */
+  function ensureAccess(state){
+    state.access=state.access||{servers:[],grants:{folder:false,terminal:false,git:false,github:false,research:false,calendar:false,files:false},log:[]};
+    return state.access;
+  }
+  function validateMcpServer(cfg){
+    const c=cfg||{};
+    if(!clean(c.name)) return {ok:false,reason:"name required"};
+    if(c.transport==="stdio"){
+      if(!clean(c.command)) return {ok:false,reason:"stdio command required"};
+      if(/rm\s+-rf|curl[^|]*\|\s*(sh|bash)/i.test(c.command)) return {ok:false,reason:"destructive command refused"};
+    } else if(c.transport==="http"||c.transport==="sse"){
+      try{ const u=new URL(c.url); if(!["http:","https:"].includes(u.protocol)) return {ok:false,reason:"url must be http/https"}; }
+      catch(e){ return {ok:false,reason:"invalid url"}; }
+    } else return {ok:false,reason:"transport must be stdio, http or sse"};
+    return {ok:true};
+  }
+  function addMcpServer(state,cfg){
+    const v=validateMcpServer(cfg); if(!v.ok) return v;
+    const access=ensureAccess(state);
+    const server={id:uid("mcp"),name:clean(cfg.name),transport:cfg.transport,
+      command:clean(cfg.command||""),url:clean(cfg.url||""),
+      approval:["always","risky","never"].includes(cfg.approval)?cfg.approval:"always",
+      enabled:false,tools:[],addedAt:nowISO()};
+    access.servers.push(server);
+    access.log.push({at:nowISO(),event:"mcp-added:"+server.name});
+    return {ok:true,server};
+  }
+  function setMcpEnabled(state,id,enabled){
+    const access=ensureAccess(state); const s=access.servers.find(x=>x.id===id);
+    if(!s) return {ok:false,reason:"not-found"};
+    s.enabled=!!enabled; access.log.push({at:nowISO(),event:(enabled?"mcp-enabled:":"mcp-disabled:")+s.name});
+    return {ok:true,server:s};
+  }
+  function revokeAccess(state,kind){
+    const access=ensureAccess(state);
+    if(kind in access.grants){ access.grants[kind]=false;
+      access.log.push({at:nowISO(),event:"revoked:"+kind}); return {ok:true}; }
+    return {ok:false,reason:"unknown-access"};
+  }
+  function mcpToolAllowed(state,serverId,toolName){
+    const access=ensureAccess(state); const s=access.servers.find(x=>x.id===serverId);
+    if(!s||!s.enabled) return {allowed:false,reason:"server disabled or missing"};
+    if(s.approval==="always") return {allowed:false,needsApproval:true,reason:"approval mode: always"};
+    if(s.approval==="risky"&&/(delete|write|exec|run|send|push)/i.test(toolName||""))
+      return {allowed:false,needsApproval:true,reason:"risky tool"};
+    return {allowed:true};
+  }
+  function exportBrainSafe(state){
+    const copy=JSON.parse(JSON.stringify(state));
+    if(copy.access) for(const srv of copy.access.servers){ delete srv.secret; delete srv.token; }
+    return copy;
+  }
+
   /* ---------- Demo seed (fictional only) ---------- */
   function demoState(){
     const s=defaultState(); s.profile.userName="Arif";
@@ -657,5 +772,5 @@
     defaultState,demoState,addMemory,updateMemory,deleteMemory,searchMemories,memoriesByCategory,
     memorySummary,timeline,extractMemories,learnFromMessage,nextQuestion,skipQuestion,answerQuestion,
     crisisCheck,crisisReply,detectMood,brainReply,recallAnswer,tierForRam,validateLocalEndpoint,
-    buildSystemPrompt,ensureMutual,addMoment,addJoke,addSharedGoal,learnMutual,caringFollowup,ensureProactive,inQuietHours,proactiveDue,proactiveMessage,markProactiveSent,snoozeProactive,detectLanguage,typingDelayMs,lonelinessSignals,anticipatedNeed,needReply,proactiveJitterMinutes,ensureSelf,selfStateAt,evolveSelf,formOpinion,autonomousGreeting,sanitizeQuery,researchAllowed,researchSummary,isSecretPath,guardPath,classifyCommand,makeDiff,planTask,makeSnapshot,commitMessageHint,encryptVault,decryptVault,addJournal,addCheckin,checkinStreak,clean,uid};
+    buildSystemPrompt,ensureMutual,addMoment,addJoke,addSharedGoal,learnMutual,caringFollowup,ensureProactive,inQuietHours,proactiveDue,proactiveMessage,markProactiveSent,snoozeProactive,detectLanguage,typingDelayMs,lonelinessSignals,anticipatedNeed,needReply,proactiveJitterMinutes,ensureSelf,selfStateAt,evolveSelf,formOpinion,autonomousGreeting,sanitizeQuery,researchAllowed,researchSummary,isSecretPath,guardPath,classifyCommand,makeDiff,planTask,makeSnapshot,commitMessageHint,NAME_SUGGESTIONS,applyOnboarding,ensureAdaptive,observeUser,recordFeedback,personalitySnapshot,ensureAccess,validateMcpServer,addMcpServer,setMcpEnabled,revokeAccess,mcpToolAllowed,exportBrainSafe,encryptVault,decryptVault,addJournal,addCheckin,checkinStreak,clean,uid};
 });

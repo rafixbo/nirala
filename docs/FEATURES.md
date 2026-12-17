@@ -19,3 +19,7 @@
 18. Optional online research with consent, sanitized queries, cited sources
 19. Agent mode: granted folders, code search, diff approval, undo snapshots, command risk guards, task planning, Git help
 20. Privacy: lock, auto-lock, panic delete, offline indicator, no telemetry/account/cloud
+21. Onboarding identity: girl/boy, companion name, your name, avatar, voice, language (personality auto)
+22. Adaptive personality: auto-fits style/humor/energy/topics/comfort from shared history
+23. Continuous calibration: tone/teasing (friendly only)/frequency/support learn what lands
+24. MCP access center: stdio/HTTP/SSE servers, approval modes, grants, revoke, activity log

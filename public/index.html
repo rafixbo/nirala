@@ -33,6 +33,20 @@
       <button id="btn-back" class="ghost big">Back</button>
       <p class="hint" id="pass-hint">This encrypts your brain (AES-256-GCM). If you forget it, nobody can recover the data — not even us. There is no server.</p>
     </div>
+    <div id="lock-onboard" hidden>
+      <h2>Meet your companion</h2>
+      <p class="hint">Personality is auto — it will fit itself to you over time. You only choose identity basics.</p>
+      <label>Companion is
+        <select id="ob-presentation"><option value="girl">Girl</option><option value="boy">Boy</option></select></label>
+      <label>Companion name <input id="ob-name" value="Nirala"></label>
+      <div id="ob-suggestions" class="row"></div>
+      <label>Your name <input id="ob-user" placeholder="Your name"></label>
+      <label>Companion calls you <input id="ob-call" placeholder="Nickname (optional)"></label>
+      <label>Avatar style <select id="ob-avatar"><option>soft</option><option>bright</option><option>calm</option></select></label>
+      <label>Voice <select id="ob-voice"><option>warm</option><option>soft</option><option>cheerful</option></select></label>
+      <label>Language <select id="ob-lang"><option value="en">English</option><option value="bn">বাংলা</option><option value="banglish">Banglish</option></select></label>
+      <button id="btn-onboard" class="primary big">Start our story</button>
+    </div>
     <p id="lock-error" class="error" role="alert"></p>
     <p class="offline-badge"><span class="dot"></span> Fully offline capable · No telemetry · No account</p>
   </div>
@@ -48,6 +62,7 @@
       <button data-view="journal">Journal</button>
       <button data-view="models">Brain &amp; Models</button>
       <button data-view="agent">Agent</button>
+      <button data-view="access">Access</button>
       <button data-view="privacy">Privacy</button>
     </nav>
     <div class="side-foot">
@@ -185,6 +200,24 @@
         </div>
       </div>
       <div class="card"><h3>Activity</h3><div id="agent-activity"></div></div>
+    </section>
+
+    <section id="view-access" class="view">
+      <h2>Access center</h2>
+      <p class="hint">Default: no access. Grant only what you want, revoke anytime. Secrets never leave this device and are stripped from brain exports.</p>
+      <div class="card"><h3>Grants</h3><div id="grant-list"></div></div>
+      <div class="card">
+        <h3>MCP servers</h3>
+        <input id="mcp-name" placeholder="Name, e.g. filesystem">
+        <select id="mcp-transport"><option value="stdio">stdio (local command)</option><option value="http">HTTP</option><option value="sse">SSE</option></select>
+        <input id="mcp-command" placeholder="Command (stdio) or URL (HTTP/SSE)">
+        <select id="mcp-approval"><option value="always">Approval: always</option><option value="risky">Approval: risky tools</option><option value="never">Approval: never</option></select>
+        <button id="btn-mcp-add" class="primary">Add MCP server (disabled)</button>
+        <div id="mcp-list"></div>
+        <p class="hint">Presets: filesystem, Git, GitHub, calendar, files — add as MCP servers with your own command/URL. Stdio servers run via the desktop app; browser/PWA stores config and enforces approval rules.</p>
+      </div>
+      <div class="card"><h3>Personality evolution</h3><p id="personality-snapshot" class="hint"></p></div>
+      <div class="card"><h3>Activity log</h3><div id="access-log"></div></div>
     </section>
 
     <section id="view-privacy" class="view">

@@ -38,7 +38,7 @@ $("btn-unlock").onclick=async()=>{
   const pass=$("pass").value;
   if(pass.length<6){setError("Use at least 6 characters.");return;}
   try{
-    if(passMode==="create"){ state=C.defaultState(); passphrase=pass; demo=false; await persist(); }
+    if(passMode==="create"){ state=C.defaultState(); passphrase=pass; demo=false; await persist(); showOnboarding(); return; }
     else if(passMode==="restore"){ state=await C.decryptVault(pendingRestore,pass); passphrase=pass; demo=false; await persist(); }
     else if(passMode==="unlock"){ const vault=JSON.parse(localStorage.getItem("nirala-brain"));
       state=await C.decryptVault(vault,pass); passphrase=pass; }
@@ -277,7 +277,7 @@ document.addEventListener("pointerdown",()=>lastActivity=Date.now());
 function renderAll(){
   if(!state)return;
   $("mem-cat").innerHTML=C.CATEGORIES.map(c=>`<option value="${c}">${esc(C.CATEGORY_LABELS[c])}</option>`).join("");
-  renderMessages();renderMemory();renderTimeline();renderJournal();renderModels();renderPrivacy();
+  renderMessages();renderMemory();renderTimeline();renderJournal();renderModels();renderPrivacy();renderAccess();
 }
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js").catch(()=>{});
@@ -391,3 +391,50 @@ function checkCommand(cmd){
 }
 $("btn-cmd").onclick=()=>checkCommand($("agent-cmd").value);
 document.querySelectorAll("[data-cmd]").forEach(b=>b.onclick=()=>{$("agent-cmd").value=b.dataset.cmd;checkCommand(b.dataset.cmd);});
+
+/* onboarding */
+function showOnboarding(){
+  $("lock-new").hidden=true;$("lock-pass").hidden=true;$("lock-onboard").hidden=false;
+  renderSuggestions();
+}
+function renderSuggestions(){
+  const list=C.NAME_SUGGESTIONS[$("ob-presentation").value]||[];
+  $("ob-suggestions").innerHTML=list.map(n=>`<button class="ghost" data-name="${n}">${n}</button>`).join("");
+}
+$("ob-presentation").onchange=renderSuggestions;
+$("ob-suggestions").addEventListener("click",e=>{if(e.target.dataset.name)$("ob-name").value=e.target.dataset.name;});
+$("btn-onboard").onclick=async()=>{
+  C.applyOnboarding(state,{presentation:$("ob-presentation").value,companionName:$("ob-name").value,
+    userName:$("ob-user").value,callUser:$("ob-call").value,avatarStyle:$("ob-avatar").value,
+    voice:$("ob-voice").value,language:$("ob-lang").value});
+  state.messages.push({role:"assistant",text:"Hi "+(state.profile.callUser||"friend")+". I am "+state.profile.companionName+". I will learn you slowly, and fit myself to you. How is your heart today?",at:new Date().toISOString()});
+  await persist(); $("lock-onboard").hidden=true; enterApp();
+};
+/* access center */
+function renderAccess(){
+  const access=C.ensureAccess(state);
+  $("grant-list").innerHTML=Object.keys(access.grants).map(k=>
+    `<label class="switch"><input type="checkbox" data-grant="${k}" ${access.grants[k]?"checked":""}> ${k}</label>`).join("");
+  $("mcp-list").innerHTML=access.servers.map(srv=>
+    `<div class="mem"><b>${esc(srv.name)}</b> ${esc(srv.transport)} · approval ${esc(srv.approval)} · ${srv.enabled?"enabled":"disabled"}
+     <small>${esc(srv.command||srv.url)}</small>
+     <button data-mcp-toggle="${srv.id}">${srv.enabled?"Disable":"Enable"}</button></div>`).join("")
+    ||"<p class='hint'>No MCP servers yet.</p>";
+  $("access-log").innerHTML=access.log.slice(-20).reverse().map(l=>
+    `<div class="tl"><small>${esc(String(l.at).slice(0,19))}</small> ${esc(l.event)}</div>`).join("");
+  $("personality-snapshot").textContent=C.personalitySnapshot(state).summary;
+}
+$("grant-list").addEventListener("change",async e=>{const k=e.target.dataset.grant;
+  if(k){C.ensureAccess(state).grants[k]=e.target.checked;
+    C.ensureAccess(state).log.push({at:new Date().toISOString(),event:(e.target.checked?"granted:":"revoked:")+k});
+    renderAccess();await persist();}});
+$("btn-mcp-add").onclick=async()=>{
+  const transport=$("mcp-transport").value; const val=$("mcp-command").value;
+  const r=C.addMcpServer(state,{name:$("mcp-name").value,transport,
+    command:transport==="stdio"?val:"",url:transport==="stdio"?"":val,approval:$("mcp-approval").value});
+  if(!r.ok) alert("Not added: "+r.reason);
+  renderAccess(); await persist();
+};
+$("mcp-list").addEventListener("click",async e=>{const id=e.target.dataset.mcpToggle;
+  if(id){const srv=C.ensureAccess(state).servers.find(x=>x.id===id);
+    C.setMcpEnabled(state,id,!srv.enabled);renderAccess();await persist();}});

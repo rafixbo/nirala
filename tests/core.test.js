@@ -295,3 +295,57 @@ test("snapshot preserves content for undo",()=>{
 test("commit message hint",()=>{
   assert.match(C.commitMessageHint("+ test for login"),/test:/);
   assert.match(C.commitMessageHint("fix bug"),/fix:/);});
+
+/* onboarding + adaptive + calibration */
+test("onboarding identity saved, personality not selected",()=>{
+  const s=C.defaultState();
+  C.applyOnboarding(s,{presentation:"girl",companionName:"Maya",userName:"Arif Rahman",callUser:"Arif",language:"bn",avatarStyle:"soft",voice:"warm"});
+  assert.equal(s.profile.companionName,"Maya"); assert.equal(s.profile.onboarded,true);
+  assert.equal(s.profile.language,"bn"); assert.ok(!("personality" in s.profile));});
+test("name suggestions for girl and boy",()=>{
+  assert.ok(C.NAME_SUGGESTIONS.girl.length>=4); assert.ok(C.NAME_SUGGESTIONS.boy.length>=4);});
+test("adaptive learns style, humor, topics, language",()=>{
+  const s=C.defaultState();
+  C.observeUser(s,"haha ami coding ar music onek valobashi, exam niyeo vabtesi onek lomba kore bollam ajke sob kotha");
+  const a=C.ensureAdaptive(s);
+  assert.ok(a.style.humor>0.3); assert.ok(a.style.topics.coding>=1);
+  assert.equal(a.style.language,"banglish");});
+test("calibration backs off when something misses",()=>{
+  const s=C.defaultState(); C.observeUser(s,"haha haha");
+  const before=C.ensureAdaptive(s).calibration.teasing;
+  C.recordFeedback(s,false);
+  assert.ok(C.ensureAdaptive(s).calibration.teasing<before);});
+test("personality snapshot visible",()=>{
+  const s=C.demoState(); C.observeUser(s,"I love coding and music");
+  assert.match(C.personalitySnapshot(s).summary,/Warmth/);});
+test("teasing stays friendly capped",()=>{
+  const s=C.defaultState();
+  for(let i=0;i<30;i++) C.observeUser(s,"haha lol");
+  assert.ok(C.ensureAdaptive(s).calibration.teasing<=0.6);});
+/* MCP access center */
+test("access defaults to none",()=>{
+  const s=C.defaultState(); const a=C.ensureAccess(s);
+  assert.ok(Object.values(a.grants).every(v=>v===false)); assert.equal(a.servers.length,0);});
+test("mcp server validation",()=>{
+  assert.equal(C.validateMcpServer({name:"fs",transport:"stdio",command:"npx server-filesystem"}).ok,true);
+  assert.equal(C.validateMcpServer({name:"x",transport:"stdio",command:"rm -rf /"}).ok,false);
+  assert.equal(C.validateMcpServer({name:"x",transport:"http",url:"not-a-url"}).ok,false);
+  assert.equal(C.validateMcpServer({name:"x",transport:"carrier-pigeon"}).ok,false);});
+test("mcp add disabled by default, enable, tool approval",()=>{
+  const s=C.defaultState();
+  const r=C.addMcpServer(s,{name:"files",transport:"stdio",command:"npx server-filesystem",approval:"risky"});
+  assert.equal(r.server.enabled,false);
+  assert.equal(C.mcpToolAllowed(s,r.server.id,"read_file").allowed,false);
+  C.setMcpEnabled(s,r.server.id,true);
+  assert.equal(C.mcpToolAllowed(s,r.server.id,"read_file").allowed,true);
+  assert.equal(C.mcpToolAllowed(s,r.server.id,"delete_file").needsApproval,true);});
+test("revoke access",()=>{
+  const s=C.defaultState(); C.ensureAccess(s).grants.folder=true;
+  assert.equal(C.revokeAccess(s,"folder").ok,true);
+  assert.equal(C.ensureAccess(s).grants.folder,false);});
+test("brain export strips secrets",()=>{
+  const s=C.defaultState();
+  const r=C.addMcpServer(s,{name:"gh",transport:"http",url:"https://example.com/mcp"});
+  r.server.secret="topsecret"; r.server.token="abc";
+  const out=JSON.stringify(C.exportBrainSafe(s));
+  assert.ok(!out.includes("topsecret")); assert.ok(!out.includes('"abc"'));});
