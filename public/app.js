@@ -2,6 +2,7 @@
 const C=window.NiralaCore;
 const $=id=>document.getElementById(id);
 let state=null, passphrase=null, demo=false, pendingRestore=null, currentQuestion=null, lastActivity=Date.now();
+let deviceWebGPU=null, llmBusy=false;
 
 function esc(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function setError(m){$("lock-error").textContent=m||"";}
@@ -65,7 +66,10 @@ function renderMessages(){
     `<div class="msg ${m.role}">${esc(m.text)}${m.learned?`<span class="learned">Remembered: ${esc(m.learned)}</span>`:""}</div>`).join("");
   $("messages").scrollTop=$("messages").scrollHeight;
   $("companion-name").textContent=state.profile.companionName;
-  $("mode-label").textContent=state.settings.mode==="local"?("Local model · "+state.settings.model):"Offline brain";
+  $("mode-label").textContent=state.settings.mode==="local"?("Ollama · "+state.settings.model)
+    :state.settings.mode==="webllm"?("Built-in LLM · "+C.webModelById(state.settings.webModel).name.split("—")[1].trim())
+    :"Scripted brain (download LLM for real chat)";
+  renderLLMBanner();
   $("vent-toggle").checked=!!state.settings.ventMode;
 }
 function maybeQuestion(){
@@ -82,10 +86,7 @@ async function localModelReply(text){
   const v=C.validateLocalEndpoint(state.settings.endpoint);
   if(!v.ok) throw new Error(v.reason);
   const res=await fetch(v.url+"/chat/completions",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({model:state.settings.model,messages:[
-      {role:"system",content:C.buildSystemPrompt(state)},
-      ...state.messages.slice(-12).map(m=>({role:m.role,content:m.text})),
-      {role:"user",content:text}]})});
+    body:JSON.stringify({model:state.settings.model,messages:C.llmMessages(state,text)})});
   if(!res.ok) throw new Error("Local model returned "+res.status);
   const data=await res.json();
   return data.choices[0].message.content;
@@ -135,11 +136,24 @@ $("composer").onsubmit=async e=>{
     renderMessages(); await persist(); return;
   }
   if(C.crisisCheck(text)){ reply=C.crisisReply(state.profile.language); mood="crisis"; }
+  else if(state.settings.mode==="webllm"){
+    try{
+      if(!window.NiralaLLM.isLoaded()){
+        typing.textContent="Loading the LLM on this device…";
+        await downloadWebModel(p=>{ typing.textContent="Downloading model… "+p.percent+"% ("+p.loadedMB+"/"+p.totalMB+" MB)"; });
+      }
+      typing.textContent="";
+      reply=await window.NiralaLLM.generate(C.llmMessages(state,text),partial=>{ typing.textContent=partial; $("messages").scrollTop=$("messages").scrollHeight; });
+      if(!reply) reply=C.brainReply(state,text).text;
+    }catch(err){
+      reply="(LLM could not load on this device: "+err.message+" — scripted brain answering. Try the Fast model in Brain & Models.) "+C.brainReply(state,text).text;
+    }
+  }
   else if(state.settings.mode==="local"){
     try{ reply=await localModelReply(text); }
     catch(err){ reply="(Local model unreachable, offline brain answering.) "+C.brainReply(state,text).text; }
   } else { const r=C.brainReply(state,text); reply=r.text; mood=r.mood; }
-  await new Promise(r=>setTimeout(r,C.typingDelayMs(reply)));
+  if(state.settings.mode!=="webllm") await new Promise(r=>setTimeout(r,C.typingDelayMs(reply)));
   const tEl=$("typing"); if(tEl)tEl.remove();
   if(/haha|lol|হাসি/.test(text)) C.evolveSelf(state,"shared-laugh");
   if(text.length>180) C.evolveSelf(state,"deep-talk");
@@ -215,6 +229,11 @@ function renderModels(){
     `<div class="card"><b>${esc(t.name)}</b><p class="hint">${esc(t.ram)} · Download ${esc(t.download)}${t.model?" · "+esc(t.model):""}<br>${esc(t.note)}${ram&&C.tierForRam(ram).id===t.id?"<br><b>Suggested for this device.</b>":""}</p></div>`).join("");
   $("provider").innerHTML=C.PROVIDERS.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("");
   $("endpoint").value=state.settings.endpoint; $("model").value=state.settings.model;
+  $("web-model").innerHTML=C.WEB_MODELS.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join("");
+  $("web-model").value=state.settings.webModel||"qwen3-06";
+  $("gguf-model").innerHTML=C.GGUF_MODELS.map(m=>`<option value="${m.id}">${esc(m.name)} · ${m.sizeMB} MB</option>`).join("");
+  $("gguf-model").value=state.settings.ggufModel||"gguf-mid";
+  renderWebModelInfo(); renderGGUF();
 }
 $("provider").onchange=e=>{const p=C.PROVIDERS.find(x=>x.id===e.target.value);
   if(p&&p.endpoint)$("endpoint").value=p.endpoint;
@@ -246,6 +265,190 @@ $("btn-backup").onclick=async()=>{
 };
 $("btn-restore2").onclick=()=>$("restore-file2").click();
 $("restore-file2").onchange=e=>{if(e.target.files[0]){ $("app").hidden=true;$("lock").hidden=false;handleRestoreFile(e.target.files[0]); }};
+
+
+/* built-in LLM engine */
+async function detectWebGPU(){
+  if(deviceWebGPU===null) deviceWebGPU=await window.NiralaLLM.hasWebGPU();
+  return deviceWebGPU;
+}
+async function currentPlan(){
+  return C.webModelPlan(state.settings.webModel||"qwen3-06", await detectWebGPU());
+}
+async function renderLLMBanner(){
+  const banner=$("llm-banner"); if(!banner||!state) return;
+  const plan=await currentPlan();
+  if(state.settings.mode==="webllm"&&window.NiralaLLM.isLoaded()){ banner.hidden=true; return; }
+  banner.hidden=false;
+  const cached=await window.NiralaLLM.isCached(plan.model.repo);
+  $("llm-banner-text").textContent=state.settings.mode==="webllm"
+    ?(cached?"Model is cached on this device. Tap to load it and chat for real, offline."
+            :"Model will download once (~"+plan.sizeMB+" MB), then chat fully offline.")
+    :"Right now replies are scripted. Download the real LLM (~"+plan.sizeMB+" MB, one time) and Nirala will actually think — offline after download, memory included.";
+  $("btn-llm-download").textContent=cached?"Load LLM & chat":"Download LLM ("+plan.sizeMB+" MB)";
+}
+async function renderWebModelInfo(){
+  if(!state) return;
+  const plan=await currentPlan();
+  const cached=await window.NiralaLLM.isCached(plan.model.repo);
+  $("web-model-info").innerHTML=esc(plan.model.note)+"<br>Download: <b>~"+plan.sizeMB+" MB</b> · Needs: "+esc(plan.model.ram)+
+    "<br>This device: <b>"+(plan.device==="webgpu"?"WebGPU (fast)":"WASM fallback (slower, still works)")+"</b>"+
+    (navigator.deviceMemory?" · ~"+navigator.deviceMemory+" GB RAM reported":"")+
+    (cached?"<br><b>Already downloaded on this device — loads offline.</b>":"");
+  if(!llmBusy) $("web-model-status").textContent=window.NiralaLLM.isLoaded()
+    ?"LLM loaded and active. Chat is fully on-device."
+    :(state.settings.mode==="webllm"?"LLM selected. It loads on first message or via the button above."
+    :"Scripted brain active until you download a model.");
+  renderLLMBanner();
+}
+function setProgress(p){
+  for(const [wrap,bar] of [["llm-progress-wrap","llm-progress"],["web-progress-wrap","web-progress"]]){
+    $(wrap).hidden=false; $(bar).style.width=p.percent+"%";
+  }
+  $("web-model-status").textContent="Downloading model… "+p.percent+"% ("+p.loadedMB+" / "+p.totalMB+" MB) — one time, then offline.";
+}
+async function downloadWebModel(onProgress){
+  const plan=await currentPlan();
+  llmBusy=true;
+  try{
+    await window.NiralaLLM.load(plan,p=>{ setProgress(p); if(onProgress)onProgress(p); });
+    state.settings.mode="webllm";
+    $("web-model-status").textContent="LLM ready. Real chat, fully on this device, offline from now on.";
+    renderMessages(); await persist();
+  } finally {
+    llmBusy=false;
+    $("llm-progress-wrap").hidden=true; $("web-progress-wrap").hidden=true;
+    renderWebModelInfo();
+  }
+}
+$("btn-llm-download").onclick=async()=>{
+  $("btn-llm-download").disabled=true;
+  try{ await downloadWebModel(); }
+  catch(e){ $("llm-banner-text").textContent="Download/load failed: "+e.message+" — check connection and free space, or pick the Fast model in Brain & Models."; }
+  $("btn-llm-download").disabled=false;
+};
+$("btn-web-download").onclick=async()=>{
+  $("btn-web-download").disabled=true;
+  try{ await downloadWebModel(); }
+  catch(e){ $("web-model-status").textContent="Download/load failed: "+e.message+" — check connection/free space, or try the Fast model."; }
+  $("btn-web-download").disabled=false;
+};
+$("web-model").onchange=async e=>{ state.settings.webModel=e.target.value; renderWebModelInfo(); await persist(); };
+$("btn-web-clear").onclick=async()=>{
+  await window.NiralaLLM.clearCache();
+  if(state.settings.mode==="webllm") state.settings.mode="offline";
+  $("web-model-status").textContent="Downloaded model deleted from this device. Scripted brain active.";
+  renderMessages(); renderWebModelInfo(); await persist();
+};
+/* Ollama auto-detect + one-click pull */
+$("btn-ollama-detect").onclick=async()=>{
+  $("model-status").textContent="Looking for Ollama on this device…";
+  try{
+    const r=await fetch("http://127.0.0.1:11434/api/tags");
+    const data=await r.json();
+    const names=(data.models||[]).map(m=>m.name);
+    if(names.length){ $("model").value=names[0];
+      $("model-status").textContent="Ollama found. Models: "+names.join(", ")+" — tap Use local model.";
+    } else $("model-status").textContent="Ollama is running but no model pulled yet. Tap Pull model in Ollama.";
+    $("endpoint").value="http://127.0.0.1:11434/v1";
+  }catch(e){
+    $("model-status").textContent="Ollama not reachable. Install it from ollama.com and keep it running; if the browser blocks it, set OLLAMA_ORIGINS=* and restart Ollama. The built-in LLM above needs none of this.";
+  }
+};
+$("btn-ollama-pull").onclick=async()=>{
+  const name=$("model").value||"llama3.2:3b";
+  $("model-status").textContent="Pulling "+name+" in Ollama…";
+  try{
+    const r=await fetch("http://127.0.0.1:11434/api/pull",{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({name,stream:true})});
+    const reader=r.body.getReader(); const dec=new TextDecoder(); let buf="";
+    for(;;){ const {done,value}=await reader.read(); if(done)break;
+      buf+=dec.decode(value,{stream:true});
+      const lines=buf.split("\n"); buf=lines.pop();
+      for(const line of lines){ if(!line.trim())continue;
+        try{ const j=JSON.parse(line);
+          $("model-status").textContent="Ollama pull: "+(j.status||"")+
+            (j.total?" "+Math.round((j.completed||0)/j.total*100)+"%":"");
+        }catch(e){}
+      }
+    }
+    $("model-status").textContent="Model "+name+" ready in Ollama. Tap Use local model.";
+  }catch(e){
+    $("model-status").textContent="Pull failed (Ollama not running or browser blocked). Run in terminal: ollama pull "+name;
+  }
+};
+
+
+/* GGUF manager + hardware recommendation */
+async function hardwareInfo(){
+  let storageFreeMB=0;
+  try{ const est=await navigator.storage.estimate();
+    if(est.quota) storageFreeMB=Math.round((est.quota-(est.usage||0))/1048576);
+  }catch(e){}
+  return {ramGB:navigator.deviceMemory||0, webgpu:await detectWebGPU(),
+    mobile:/Android|iPhone|iPad/i.test(navigator.userAgent), storageFreeMB,
+    cores:navigator.hardwareConcurrency||0};
+}
+async function renderGGUF(){
+  if(!state) return;
+  const hw=await hardwareInfo();
+  const rec=C.recommendModels(hw);
+  $("hw-label").innerHTML="This device: "+esc(rec.reason)+(hw.cores?" · "+hw.cores+" CPU threads":"")+
+    (hw.storageFreeMB?" · ~"+hw.storageFreeMB+" MB storage free":"")+
+    "<br>Recommended for you: <b>"+esc(C.ggufById(rec.ggufId).name)+"</b> (GGUF) / <b>"+
+    esc(C.webModelById(rec.webModelId).name)+"</b> (built-in). You can override below.";
+  if(!state.settings.ggufModel){ state.settings.ggufModel=rec.ggufId; $("gguf-model").value=rec.ggufId; }
+  const m=C.ggufById($("gguf-model").value);
+  let cached=false;
+  try{ const c=await caches.open("nirala-gguf"); cached=!!(await c.match(C.ggufUrl(m))); }catch(e){}
+  $("gguf-info").innerHTML=esc(m.note)+"<br>File: <code>"+esc(m.file)+"</code> · "+m.sizeMB+" MB · RAM "+m.ramGB+" GB+ · Context "+m.context+
+    "<br>Source: huggingface.co/"+esc(m.repo)+" · SHA-256 <code>"+esc(m.sha256.slice(0,16))+"…</code>"+
+    (cached?"<br><b>Downloaded and cached on this device.</b>":"");
+}
+$("gguf-model").onchange=async e=>{ state.settings.ggufModel=e.target.value; renderGGUF(); await persist(); };
+$("btn-gguf-download").onclick=async()=>{
+  const m=C.ggufById($("gguf-model").value);
+  const hw=await hardwareInfo();
+  if(hw.storageFreeMB&&hw.storageFreeMB<m.sizeMB*1.2){
+    $("gguf-status").textContent="Not enough free storage ("+hw.storageFreeMB+" MB free, need ~"+Math.round(m.sizeMB*1.2)+" MB). Pick a smaller tier.";
+    return;
+  }
+  $("btn-gguf-download").disabled=true;
+  $("gguf-progress-wrap").hidden=false;
+  try{
+    const res=await fetch(C.ggufUrl(m));
+    if(!res.ok) throw new Error("HTTP "+res.status);
+    const total=Number(res.headers.get("content-length"))||m.sizeMB*1048576;
+    const reader=res.body.getReader(); const chunks=[]; let loaded=0;
+    for(;;){ const {done,value}=await reader.read(); if(done)break;
+      chunks.push(value); loaded+=value.length;
+      const pct=C.downloadPercent(loaded,total);
+      $("gguf-progress").style.width=pct+"%";
+      $("gguf-status").textContent="Downloading "+m.file+"… "+pct+"% ("+Math.round(loaded/1048576)+"/"+Math.round(total/1048576)+" MB)";
+    }
+    const blob=new Blob(chunks,{type:"application/octet-stream"});
+    try{ const c=await caches.open("nirala-gguf");
+      await c.put(C.ggufUrl(m),new Response(blob.slice(0),{headers:{"Content-Type":"application/octet-stream"}}));
+    }catch(e){}
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=m.file; a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    $("gguf-status").textContent="GGUF downloaded ("+Math.round(blob.size/1048576)+" MB) and cached. Load it in llama.cpp/Ollama (ollama create nirala -f Modelfile with FROM ./"+m.file+"), or keep using the built-in engine here. Offline now.";
+  }catch(e){
+    $("gguf-status").textContent="Download failed: "+e.message+" — direct link: "+C.ggufUrl(m);
+  }
+  $("gguf-progress-wrap").hidden=true; $("btn-gguf-download").disabled=false; renderGGUF();
+};
+$("btn-gguf-own").onclick=()=>$("gguf-file").click();
+$("gguf-file").onchange=e=>{
+  const f=e.target.files[0]; if(!f)return;
+  if(!f.name.toLowerCase().endsWith(".gguf")){ $("gguf-status").textContent="That is not a .gguf file."; return; }
+  $("gguf-status").textContent="Your GGUF: "+f.name+" ("+Math.round(f.size/1048576)+" MB). Load it in llama.cpp/Ollama on desktop/Android; in this browser the built-in Qwen3 engine gives the same chat. File stays on your device — nothing uploaded.";
+};
+$("btn-gguf-delete").onclick=async()=>{
+  try{ await caches.delete("nirala-gguf"); }catch(e){}
+  $("gguf-status").textContent="Cached GGUF deleted from this device.";
+  renderGGUF();
+};
 
 /* privacy */
 function renderProactive(){
@@ -294,7 +497,9 @@ async function proactiveTick(){
   if(!msg) return;
   state.messages.push({role:"assistant",text:msg.text,at:msg.at,proactive:msg.category});
   C.markProactiveSent(state,now); renderMessages(); await persist();
-  if("Notification" in window && Notification.permission==="granted"){
+  const LN=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.LocalNotifications;
+  if(LN){ try{ await LN.schedule({notifications:[{id:Date.now()%100000,title:state.profile.companionName,body:msg.text}]}); }catch(e){} }
+  else if("Notification" in window && Notification.permission==="granted"){
     try{ new Notification(state.profile.companionName,{body:msg.text,icon:"icon-192.png"}); }catch(e){}
   }
 }
@@ -308,6 +513,10 @@ $("pro-cats").addEventListener("change",async e=>{const c=e.target.dataset.proca
 $("btn-snooze").onclick=async()=>{C.snoozeProactive(state,4);await persist();alert("Snoozed for 4 hours.");};
 $("btn-pause").onclick=async()=>{const p=C.ensureProactive(state);p.paused=!p.paused;renderProactive();await persist();};
 $("btn-notify").onclick=async()=>{
+  const LN=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.LocalNotifications;
+  if(LN){ const r=await LN.requestPermissions();
+    alert(r.display==="granted"?"Notifications on. Nirala can check in on this phone.":"Notifications not granted; in-app messages still work.");
+    return; }
   if(!("Notification" in window)){alert("Notifications not supported in this browser.");return;}
   const r=await Notification.requestPermission();
   alert(r==="granted"?"Notifications on. Nirala can check in locally.":"Notifications not granted; in-app messages still work.");
@@ -395,6 +604,7 @@ document.querySelectorAll("[data-cmd]").forEach(b=>b.onclick=()=>{$("agent-cmd")
 /* onboarding */
 function showOnboarding(){
   $("lock-new").hidden=true;$("lock-pass").hidden=true;$("lock-onboard").hidden=false;
+  $("ob-lang").innerHTML=C.LANGUAGES.map(l=>`<option value="${l.id}">${esc(l.name)}</option>`).join("");
   renderSuggestions();
 }
 function renderSuggestions(){

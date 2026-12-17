@@ -22,7 +22,7 @@
       profile:{ userName:"", callUser:"", companionName:"Nirala", presentation:"girl", avatarStyle:"soft", voice:"warm", language:"en", theme:"dark", onboarded:false },
       consent:{ identity:true, people:true, preferences:true, routines:true, goals:true, dates:true, feelings:true, stories:true, health:false, work:true },
       memories:[], messages:[], journal:[], checkins:[],
-      settings:{ mode:"offline", endpoint:"http://127.0.0.1:11434/v1", model:"llama3.2:3b", ventMode:false, voice:false, autoLockMin:15, askQuestions:true, questionEvery:4, onlineResearch:false },
+      settings:{ mode:"offline", endpoint:"http://127.0.0.1:11434/v1", model:"llama3.2:3b", webModel:"qwen3-06", ventMode:false, voice:false, autoLockMin:15, askQuestions:true, questionEvery:4, onlineResearch:false },
       stats:{ chats:0, questionsAsked:0, questionsAnswered:0, questionsSkipped:0 },
       mutual:{ moments:[], jokes:[], sharedGoals:[], followups:[] },
       self:{ mood:"calm", energy:0.7, traits:{warmth:0.8,playfulness:0.5,curiosity:0.6}, opinions:[], busyUntil:null, evolvedFrom:0 },
@@ -291,12 +291,102 @@
     {id:"ollama",name:"Ollama",endpoint:"http://127.0.0.1:11434/v1",install:"ollama pull llama3.2:3b"},
     {id:"lmstudio",name:"LM Studio",endpoint:"http://127.0.0.1:1234/v1",install:"Load a model, start the local server"},
     {id:"llamacpp",name:"llama.cpp server",endpoint:"http://127.0.0.1:8080/v1",install:"llama-server -m model.gguf --port 8080"},
-    {id:"webllm",name:"WebLLM (in-browser, roadmap)",endpoint:"",install:"Runs in the browser with WebGPU where supported"}
+    {id:"webllm",name:"In-browser LLM (built in)",endpoint:"",install:"Download a model in Brain & Models — runs in this app, offline after download"}
   ];
   function buildSystemPrompt(state){
-    return "You are "+state.profile.companionName+", a warm, friendly AI companion running fully locally on the user's PC. "+
-      "You are an AI, not a human and not a therapist. Be empathetic, non-judgmental, concise. "+
-      "Never claim to send data anywhere. Use what you remember naturally.\nWhat you remember:\n"+(memorySummary(state)||"(nothing yet)");
+    const snap=personalitySnapshot(state);
+    const mutual=ensureMutual(state);
+    const lastCheckin=state.checkins&&state.checkins[state.checkins.length-1];
+    return "You are "+state.profile.companionName+", a warm mutual-friend AI companion running fully locally on the user's device. "+
+      "You are an AI, not a human and not a therapist. Never claim to send data anywhere. "+
+      "Reply like a close friend, not a robot: short natural messages (1-4 sentences unless asked for detail), "+
+      "match the user's language exactly (English, Bangla script, or Banglish/Roman Bangla), light friendly teasing only, no adult content, "+
+      "no excessive formatting or emoji, ask at most one gentle question. Use memories naturally, never list them. Never show reasoning or think tags. /no_think "+
+      (state.settings.ventMode?"VENT MODE: mostly listen, validate feelings, do not rush to fix or advise. ":"")+
+      "Personality (auto-fitted to this user): "+snap.summary+" Support style: "+snap.calibration.support+". "+
+      (mutual.jokes.length?"Inside jokes you share: "+mutual.jokes.map(j=>j.text).join("; ")+". ":"")+
+      (mutual.sharedGoals.length?"Shared goals: "+mutual.sharedGoals.map(g=>g.text).join("; ")+". ":"")+
+      (lastCheckin?"Latest mood check-in: "+lastCheckin.mood+"/10"+(lastCheckin.note?" ("+lastCheckin.note+")":"")+". ":"")+
+      "\nWhat you remember about "+(state.profile.callUser||state.profile.userName||"the user")+":\n"+(memorySummary(state)||"(nothing yet — learn gradually, one gentle question at a time)");
+  }
+  function llmMessages(state,text){
+    const history=(state.messages||[]).slice(-12)
+      .filter(m=>m.role==="user"||m.role==="assistant")
+      .map(m=>({role:m.role,content:String(m.text||"").slice(0,1200)}));
+    // avoid duplicating the just-pushed user message
+    if(history.length&&history[history.length-1].role==="user"&&history[history.length-1].content===text) history.pop();
+    return [{role:"system",content:buildSystemPrompt(state)},...history,{role:"user",content:text}];
+  }
+  /* In-browser LLM models (Transformers.js / ONNX). Sizes verified against
+     Hugging Face model files 2026-12-17. Weights download once from the
+     Hugging Face CDN, cache in the browser, then run fully offline.
+     Personal data is never sent; only public model files are fetched. */
+  const WEB_MODELS=[
+    {id:"smol360",name:"Weak device — SmolLM2 360M Instruct",repo:"onnx-community/SmolLM2-360M-Instruct-ONNX",
+     sizeWebGPU:272,sizeWASM:363,ram:"4 GB RAM phone/PC",
+     note:"Smallest real LLM for weak hardware. English-first, fast."},
+    {id:"qwen3-06",name:"Balanced — Qwen3 0.6B (100+ languages)",repo:"onnx-community/Qwen3-0.6B-ONNX",
+     sizeWebGPU:570,sizeWASM:618,ram:"6 GB+ RAM, WebGPU preferred",
+     note:"Best multilingual default: Bangla, English, Hindi and 100+ languages. Apache-2.0."},
+    {id:"qwen3-17",name:"Strong — Qwen3 1.7B (100+ languages)",repo:"onnx-community/Qwen3-1.7B-ONNX",
+     sizeWebGPU:1426,sizeWASM:1742,ram:"8 GB+ RAM, desktop WebGPU",
+     note:"Much smarter companion chat. Desktop recommended; heavy on phones."}
+  ];
+  function webModelById(id){ return WEB_MODELS.find(m=>m.id===id)||WEB_MODELS[1]; }
+  function webModelPlan(id,hasWebGPU){
+    const m=webModelById(id);
+    return {model:m,device:hasWebGPU?"webgpu":"wasm",
+      dtype:hasWebGPU?"q4f16":"q8",
+      sizeMB:hasWebGPU?m.sizeWebGPU:m.sizeWASM};
+  }
+  /* GGUF models for llama.cpp / Ollama / desktop / Android native use.
+     Chosen 2026-12-17: Qwen3 family — 100+ languages incl. Bangla,
+     Apache-2.0, strong instruction following for size. Sizes + SHA-256
+     verified from Hugging Face file metadata (X-Linked-ETag). */
+  const GGUF_MODELS=[
+    {id:"gguf-weak",tier:"weak",name:"Qwen3-0.6B Q4_K_M",file:"Qwen3-0.6B-Q4_K_M.gguf",
+     repo:"unsloth/Qwen3-0.6B-GGUF",sizeMB:397,ramGB:4,context:"32K",
+     sha256:"ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
+     note:"Weak phone/PC. 100+ languages."},
+    {id:"gguf-mid",tier:"mid",name:"Qwen3-1.7B Q4_K_M (recommended)",file:"Qwen3-1.7B-Q4_K_M.gguf",
+     repo:"unsloth/Qwen3-1.7B-GGUF",sizeMB:1107,ramGB:6,context:"32K",
+     sha256:"b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
+     note:"Best balance for companion chat on mid hardware."},
+    {id:"gguf-strong",tier:"strong",name:"Qwen3-4B-Instruct-2507 Q4_K_M",file:"Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+     repo:"unsloth/Qwen3-4B-Instruct-2507-GGUF",sizeMB:2497,ramGB:8,context:"256K",
+     sha256:"3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597",
+     note:"Strong PC. Best quality and long context."}
+  ];
+  function ggufUrl(m){ return "https://huggingface.co/"+m.repo+"/resolve/main/"+m.file; }
+  function ggufById(id){ return GGUF_MODELS.find(m=>m.id===id)||GGUF_MODELS[1]; }
+  /* Hardware -> model recommendation. Manual override always available. */
+  function recommendModels(hw){
+    hw=hw||{};
+    const ram=Number(hw.ramGB)||0, storage=Number(hw.storageFreeMB)||0;
+    let tier="mid";
+    if(ram&&ram<=4) tier="weak";
+    else if(ram>=12&&hw.webgpu&&!hw.mobile) tier="strong";
+    else if(ram&&ram<6) tier="weak";
+    else tier="mid";
+    // storage guard: need model + 20% headroom, else step down
+    const order=["weak","mid","strong"];
+    let idx=order.indexOf(tier);
+    while(idx>0&&storage&&storage<GGUF_MODELS[idx].sizeMB*1.2) idx--;
+    tier=order[idx];
+    const webId=tier==="weak"?(ram&&ram<=3?"smol360":"qwen3-06"):tier==="strong"?"qwen3-17":"qwen3-06";
+    return {tier,webModelId:webId,ggufId:GGUF_MODELS[idx].id,
+      reason:(ram?("~"+ram+" GB RAM"):"RAM unknown")+", "+(hw.webgpu?"WebGPU available":"no WebGPU (WASM)")+
+        (hw.mobile?", phone":", computer")+" -> "+tier+" tier"};
+  }
+  const LANGUAGES=[
+    {id:"auto",name:"Auto (match my language)"},{id:"en",name:"English"},{id:"bn",name:"বাংলা (Bangla)"},
+    {id:"banglish",name:"Banglish"},{id:"hi",name:"हिन्दी (Hindi)"},{id:"ur",name:"اردو (Urdu)"},
+    {id:"ar",name:"العربية (Arabic)"},{id:"es",name:"Español"},{id:"fr",name:"Français"},
+    {id:"de",name:"Deutsch"},{id:"pt",name:"Português"},{id:"ru",name:"Русский"},
+    {id:"zh",name:"中文"},{id:"ja",name:"日本語"},{id:"ko",name:"한국어"}];
+  function downloadPercent(loaded,total){
+    if(!total||total<=0) return 0;
+    return Math.max(0,Math.min(100,Math.round(loaded/total*100)));
   }
 
   /* ---------- Vault crypto (WebCrypto AES-GCM + PBKDF2) ---------- */
@@ -772,5 +862,5 @@
     defaultState,demoState,addMemory,updateMemory,deleteMemory,searchMemories,memoriesByCategory,
     memorySummary,timeline,extractMemories,learnFromMessage,nextQuestion,skipQuestion,answerQuestion,
     crisisCheck,crisisReply,detectMood,brainReply,recallAnswer,tierForRam,validateLocalEndpoint,
-    buildSystemPrompt,ensureMutual,addMoment,addJoke,addSharedGoal,learnMutual,caringFollowup,ensureProactive,inQuietHours,proactiveDue,proactiveMessage,markProactiveSent,snoozeProactive,detectLanguage,typingDelayMs,lonelinessSignals,anticipatedNeed,needReply,proactiveJitterMinutes,ensureSelf,selfStateAt,evolveSelf,formOpinion,autonomousGreeting,sanitizeQuery,researchAllowed,researchSummary,isSecretPath,guardPath,classifyCommand,makeDiff,planTask,makeSnapshot,commitMessageHint,NAME_SUGGESTIONS,applyOnboarding,ensureAdaptive,observeUser,recordFeedback,personalitySnapshot,ensureAccess,validateMcpServer,addMcpServer,setMcpEnabled,revokeAccess,mcpToolAllowed,exportBrainSafe,encryptVault,decryptVault,addJournal,addCheckin,checkinStreak,clean,uid};
+    buildSystemPrompt,llmMessages,WEB_MODELS,webModelById,webModelPlan,GGUF_MODELS,ggufUrl,ggufById,recommendModels,LANGUAGES,downloadPercent,ensureMutual,addMoment,addJoke,addSharedGoal,learnMutual,caringFollowup,ensureProactive,inQuietHours,proactiveDue,proactiveMessage,markProactiveSent,snoozeProactive,detectLanguage,typingDelayMs,lonelinessSignals,anticipatedNeed,needReply,proactiveJitterMinutes,ensureSelf,selfStateAt,evolveSelf,formOpinion,autonomousGreeting,sanitizeQuery,researchAllowed,researchSummary,isSecretPath,guardPath,classifyCommand,makeDiff,planTask,makeSnapshot,commitMessageHint,NAME_SUGGESTIONS,applyOnboarding,ensureAdaptive,observeUser,recordFeedback,personalitySnapshot,ensureAccess,validateMcpServer,addMcpServer,setMcpEnabled,revokeAccess,mcpToolAllowed,exportBrainSafe,encryptVault,decryptVault,addJournal,addCheckin,checkinStreak,clean,uid};
 });

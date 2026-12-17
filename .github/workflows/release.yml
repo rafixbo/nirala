@@ -39,8 +39,33 @@ jobs:
           path: |
             desktop/dist/*.AppImage
             desktop/dist/*.tar.gz
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build Android APK (Capacitor, debug-signed)
+        working-directory: mobile
+        run: |
+          npm install
+          mkdir -p www && cp -r ../public/* www/
+          npx cap add android
+          npx cap sync android
+          cd android && ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../Nirala-${{ github.ref_name }}.apk
+          ls -la ../*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nirala-android-apk
+          path: mobile/*.apk
   release:
-    needs: [windows-exe, linux-package]
+    needs: [windows-exe, linux-package, android-apk]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,10 +81,14 @@ jobs:
         with:
           name: nirala-linux
           path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: nirala-android-apk
+          path: release-assets
       - name: Package source tarball + checksums
         run: |
           mkdir -p release-assets
-          tar --exclude=.git --exclude=release-assets -czf release-assets/nirala-${{ github.ref_name }}.tar.gz .
+          tar --exclude=.git --exclude=release-assets --exclude=node_modules --exclude=mobile/www --exclude=mobile/android --exclude=desktop/dist -czf release-assets/nirala-${{ github.ref_name }}.tar.gz .
           cd release-assets && sha256sum * > SHA256SUMS.txt && ls -la
       - uses: softprops/action-gh-release@v2
         with:

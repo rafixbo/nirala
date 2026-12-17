@@ -6,7 +6,7 @@
 <title>Nirala — your private local AI companion</title>
 <meta name="description" content="A fully private, local-first AI companion for PC and phone. Encrypted memory vault, offline brain, local LLM tiers. Your data never leaves your device.">
 <meta property="og:title" content="Nirala — private local AI companion">
-<meta property="og:description" content="Sharp memory, vent mode, encrypted .brain backup. Runs on any hardware, fully offline.">
+<meta property="og:description" content="Real in-browser LLM, sharp memory, vent mode, encrypted .brain backup. Downloads once, then fully offline.">
 <meta property="og:image" content="og.png">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -44,7 +44,7 @@
       <label>Companion calls you <input id="ob-call" placeholder="Nickname (optional)"></label>
       <label>Avatar style <select id="ob-avatar"><option>soft</option><option>bright</option><option>calm</option></select></label>
       <label>Voice <select id="ob-voice"><option>warm</option><option>soft</option><option>cheerful</option></select></label>
-      <label>Language <select id="ob-lang"><option value="en">English</option><option value="bn">বাংলা</option><option value="banglish">Banglish</option></select></label>
+      <label>Language <select id="ob-lang"></select></label>
       <button id="btn-onboard" class="primary big">Start our story</button>
     </div>
     <p id="lock-error" class="error" role="alert"></p>
@@ -80,6 +80,11 @@
         <button id="btn-lang" class="ghost">বাংলা</button>
         <button id="btn-theme" class="ghost">Theme</button>
       </header>
+      <div id="llm-banner" class="llm-banner" hidden>
+        <div><b>Real LLM inside Nirala</b><p id="llm-banner-text" class="hint"></p>
+        <div class="progress" hidden id="llm-progress-wrap"><div id="llm-progress"></div></div></div>
+        <button id="btn-llm-download" class="primary">Download &amp; chat</button>
+      </div>
       <div id="messages" class="messages" aria-live="polite"></div>
       <div id="question-card" class="question" hidden>
         <p id="question-text"></p>
@@ -135,8 +140,34 @@
       <h2>Brain &amp; models</h2>
       <p class="hint">Runs on any hardware. Start offline, upgrade when ready. Models download once, then run locally forever.</p>
       <div id="tier-list"></div>
+      <div class="card" id="web-llm-card">
+        <h3>Built-in LLM engine (recommended)</h3>
+        <p class="hint">A real language model that runs <b>inside this app</b> — in the demo, on phone, and in the desktop exe. It downloads once from Hugging Face, caches on this device, then chats fully offline. Only public model files are fetched; your personal data is never sent anywhere.</p>
+        <label>Model <select id="web-model"></select></label>
+        <p id="web-model-info" class="hint"></p>
+        <div class="progress" hidden id="web-progress-wrap"><div id="web-progress"></div></div>
+        <div class="row">
+          <button id="btn-web-download" class="primary">Download &amp; use this model</button>
+          <button id="btn-web-clear" class="ghost">Delete downloaded model</button>
+        </div>
+        <p id="web-model-status" class="hint">Checking this device…</p>
+      </div>
+      <div class="card" id="gguf-card">
+        <h3>GGUF model (llama.cpp / Ollama / desktop / Android)</h3>
+        <p class="hint" id="hw-label">Detecting hardware…</p>
+        <label>GGUF model <select id="gguf-model"></select></label>
+        <p id="gguf-info" class="hint"></p>
+        <div class="progress" hidden id="gguf-progress-wrap"><div id="gguf-progress"></div></div>
+        <div class="row">
+          <button id="btn-gguf-download" class="primary">Download GGUF</button>
+          <button id="btn-gguf-own" class="ghost">Use my own .gguf file</button>
+          <input type="file" id="gguf-file" accept=".gguf" hidden>
+          <button id="btn-gguf-delete" class="ghost">Delete cached GGUF</button>
+        </div>
+        <p id="gguf-status" class="hint">GGUF runs in llama.cpp/Ollama on desktop and Android; in this browser demo the same Qwen3 model runs via the built-in engine above. Offline after download.</p>
+      </div>
       <div class="card">
-        <h3>Local model connection</h3>
+        <h3>Local model connection (Ollama / LM Studio)</h3>
         <label>Provider <select id="provider"></select></label>
         <label>Endpoint (localhost only) <input id="endpoint" value="http://127.0.0.1:11434/v1"></label>
         <label>Model <input id="model" value="llama3.2:3b"></label>
@@ -144,6 +175,8 @@
           <button id="btn-test-model" class="ghost">Test connection</button>
           <button id="btn-use-model" class="primary">Use local model</button>
           <button id="btn-use-offline" class="ghost">Use offline brain</button>
+          <button id="btn-ollama-detect" class="ghost">Auto-detect Ollama</button>
+          <button id="btn-ollama-pull" class="ghost">Pull model in Ollama</button>
         </div>
         <p id="model-status" class="hint">Offline brain active. No download needed.</p>
         <h4>Download a model (one time)</h4>
@@ -252,6 +285,7 @@
   </main>
 </div>
 <script src="core.js"></script>
+<script src="llm.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

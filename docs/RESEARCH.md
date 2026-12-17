@@ -28,3 +28,22 @@ Problem: AI companions (Replika, Character.AI) keep your most personal conversat
 - Autonomy by default: own moods/opinions/timing; user keeps only safety/privacy controls (lock, backup/restore/delete, quiet hours/pause, export).
 - Online research optional, consent per lookup, topic-only sanitized queries; personal data never sent.
 - Agent mode guarded: granted folders only, secret-file guards, diff approval, destructive commands blocked.
+
+## Built-in LLM + GGUF model choice (2026-12-17, v1.2.0)
+Requirement: real LLM in the demo/app itself, best multilingual GGUF (all languages, not only Bangla), model download according to hardware, Android APK.
+
+Candidates compared (sizes verified from Hugging Face file metadata 2026-12-17):
+| Family | Languages | Licence | Small GGUF Q4_K_M | Verdict |
+|---|---|---|---|---|
+| **Qwen3** | **100+ languages/dialects** incl. Bangla, Hindi, Urdu, Arabic | Apache-2.0 | 0.6B = 397 MB, 1.7B = 1,107 MB, 4B = 2,497 MB | **Chosen** — broadest language coverage per MB, strong instruction following, 32K-256K context |
+| Qwen2.5 | 29 languages | Apache-2.0 (0.5B/1.5B) | 0.5B = 491 MB, 1.5B = 1,117 MB | Good, but fewer languages than Qwen3 at same size |
+| Llama-3.2 1B/3B | 8 official languages | Llama licence | 1B Q4_K_M = 808 MB | Weak Bangla/multilingual for size |
+| Gemma 3 1B | 140 languages claimed | Gemma licence | Q4_0 = 1,004 MB | Larger, restrictive licence, weaker small-model chat |
+| SmolLM2 360M | English-first | Apache-2.0 | ONNX q4f16 = 272 MB | Weak-device fallback only |
+
+Chosen tiers (hardware auto-recommend + manual override):
+- Weak (≤4 GB RAM / weak phone): GGUF Qwen3-0.6B Q4_K_M, 397 MB, SHA-256 ac2d9771…; in-browser SmolLM2-360M ONNX 272 MB (WebGPU) / Qwen3-0.6B ONNX 570 MB.
+- Mid (6-8 GB+, recommended): GGUF Qwen3-1.7B Q4_K_M, 1,107 MB, SHA-256 b139949c…; in-browser Qwen3-0.6B ONNX 570 MB (WebGPU q4f16) / 618 MB (WASM q8).
+- Strong (12 GB+ desktop WebGPU): GGUF Qwen3-4B-Instruct-2507 Q4_K_M, 2,497 MB, SHA-256 3605803b…; in-browser Qwen3-1.7B ONNX 1,426 MB.
+
+Engine: Transformers.js (ONNX) in browser/demo/APK WebView/desktop — WebGPU with WASM fallback, streaming, browser cache, offline after download. GGUF files run in llama.cpp/Ollama on desktop/Android; the app downloads/caches/deletes GGUF and accepts the user's own .gguf. Qwen3 thinking tags are suppressed (/no_think + output filter) for companion chat.

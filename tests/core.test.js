@@ -130,14 +130,18 @@ test("demo seed is fictional and complete",()=>{
   const s=C.demoState(); assert.ok(s.memories.length>=9); assert.ok(s.messages.length>=3);});
 test("core has no network calls",()=>{
   const src=fs.readFileSync(path.join(__dirname,"..","src","core.js"),"utf8");
-  assert.ok(!/fetch\(|XMLHttpRequest|https?:\/\/(?!127\.0\.0\.1|localhost)/.test(src.replace(/http:\/\/127\.0\.0\.1/g,"")));});
-test("public app has no external URLs",()=>{
+  assert.ok(!/fetch\(|XMLHttpRequest/.test(src));
+  const urls=src.match(/https?:\/\/[^\s"']+/g)||[];
+  for(const u of urls) assert.ok(u.includes("127.0.0.1")||u.startsWith("https://huggingface.co/"),"core external "+u);});
+test("public app external URLs are only localhost, consented research, and public LLM files",()=>{
   const dir=path.join(__dirname,"..","public");
   for(const f of fs.readdirSync(dir)){
     if(!/\.(html|js|css|json)$/.test(f)) continue;
     const src=fs.readFileSync(path.join(dir,f),"utf8");
     const urls=src.match(/https?:\/\/[^\s"'<>]+/g)||[];
-    for(const u of urls) assert.ok(u.includes("127.0.0.1")||u.includes("localhost")||u.includes("en.wikipedia.org"),f+" has external "+u);
+    for(const u of urls) assert.ok(u.includes("127.0.0.1")||u.includes("localhost")||u.includes("en.wikipedia.org")
+      ||u.startsWith("https://cdn.jsdelivr.net/npm/@huggingface/transformers@")
+      ||u.includes("ollama.com")||u.startsWith("https://huggingface.co/"),f+" has external "+u);
   }});
 test("grounding exercises exist",()=>{ assert.ok(C.GROUNDING.length>=4);});
 test("crisis resources listed",()=>{ assert.ok(C.CRISIS_RESOURCES.length>=3);});
@@ -349,3 +353,43 @@ test("brain export strips secrets",()=>{
   r.server.secret="topsecret"; r.server.token="abc";
   const out=JSON.stringify(C.exportBrainSafe(s));
   assert.ok(!out.includes("topsecret")); assert.ok(!out.includes('"abc"'));});
+/* built-in LLM engine */
+test("web models have honest sizes and repos",()=>{
+  assert.equal(C.WEB_MODELS.length,3);
+  for(const m of C.WEB_MODELS){ assert.ok(m.repo.includes("/")); assert.ok(m.sizeWebGPU>50); assert.ok(m.sizeWASM>=m.sizeWebGPU); }});
+test("web model plan picks webgpu q4f16 or wasm q8",()=>{
+  const gpu=C.webModelPlan("qwen3-06",true);
+  assert.equal(gpu.device,"webgpu"); assert.equal(gpu.dtype,"q4f16"); assert.equal(gpu.sizeMB,570);
+  const wasm=C.webModelPlan("qwen3-06",false);
+  assert.equal(wasm.device,"wasm"); assert.equal(wasm.dtype,"q8"); assert.equal(wasm.sizeMB,618);
+  assert.equal(C.webModelPlan("nope",true).model.id,"qwen3-06");});
+test("download percent clamps",()=>{
+  assert.equal(C.downloadPercent(50,100),50);
+  assert.equal(C.downloadPercent(200,100),100);
+  assert.equal(C.downloadPercent(10,0),0);});
+test("llm messages carry memory, personality, vent mode, no duplicate user turn",()=>{
+  const s=C.demoState(); s.settings.ventMode=true;
+  s.messages.push({role:"user",text:"ami lonely feel kortesi",at:new Date().toISOString()});
+  const msgs=C.llmMessages(s,"ami lonely feel kortesi");
+  assert.equal(msgs[0].role,"system");
+  assert.ok(msgs[0].content.includes("VENT MODE"));
+  assert.ok(msgs[0].content.includes("Kishoreganj"));
+  assert.ok(msgs[0].content.includes("Banglish"));
+  assert.equal(msgs.filter(m=>m.content==="ami lonely feel kortesi").length,1);
+  assert.equal(msgs[msgs.length-1].role,"user");});
+test("default web model is balanced qwen3",()=>{
+  assert.equal(C.defaultState().settings.webModel,"qwen3-06");});
+test("gguf catalog verified sizes, sha, urls",()=>{
+  assert.equal(C.GGUF_MODELS.length,3);
+  assert.equal(C.ggufById("gguf-mid").sizeMB,1107);
+  for(const m of C.GGUF_MODELS){ assert.match(m.sha256,/^[0-9a-f]{64}$/);
+    assert.ok(C.ggufUrl(m).startsWith("https://huggingface.co/")); assert.ok(m.file.endsWith(".gguf")); }});
+test("hardware recommendation tiers",()=>{
+  assert.equal(C.recommendModels({ramGB:3,webgpu:false,mobile:true}).tier,"weak");
+  assert.equal(C.recommendModels({ramGB:3,webgpu:false,mobile:true}).webModelId,"smol360");
+  assert.equal(C.recommendModels({ramGB:8,webgpu:true,mobile:false}).tier,"mid");
+  assert.equal(C.recommendModels({ramGB:16,webgpu:true,mobile:false}).tier,"strong");
+  assert.equal(C.recommendModels({ramGB:16,webgpu:true,mobile:true}).tier,"mid");
+  assert.equal(C.recommendModels({ramGB:16,webgpu:true,mobile:false,storageFreeMB:500}).tier,"weak");});
+test("languages broad with auto",()=>{
+  assert.ok(C.LANGUAGES.length>=12); assert.equal(C.LANGUAGES[0].id,"auto");});
