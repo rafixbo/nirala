@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nirala — your private local AI companion</title>
+<meta name="description" content="A fully private, local-first AI companion for PC and phone. Encrypted memory vault, offline brain, local LLM tiers. Your data never leaves your device.">
+<meta property="og:title" content="Nirala — private local AI companion">
+<meta property="og:description" content="Sharp memory, vent mode, encrypted .brain backup. Runs on any hardware, fully offline.">
+<meta property="og:image" content="og.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="lock" class="lock">
+  <div class="lock-card">
+    <img src="icon.svg" alt="Nirala logo" class="logo">
+    <h1>Nirala</h1>
+    <p class="tag">Your private companion. Everything stays on this device.</p>
+    <div id="lock-new">
+      <button id="btn-create" class="primary big">Create a new brain</button>
+      <button id="btn-restore" class="ghost big">Restore my .brain backup</button>
+      <button id="btn-demo" class="ghost big">Try the demo (fictional data)</button>
+      <input type="file" id="restore-file" accept=".brain,.json,application/json" hidden>
+      <p class="hint">One encrypted <b>.brain</b> file holds everything. Copy it anywhere — PC, phone, pendrive. No cloud, no account.</p>
+    </div>
+    <div id="lock-pass" hidden>
+      <label id="pass-label" for="pass">Choose a passphrase</label>
+      <input id="pass" type="password" autocomplete="current-password" placeholder="Passphrase">
+      <button id="btn-unlock" class="primary big">Continue</button>
+      <button id="btn-back" class="ghost big">Back</button>
+      <p class="hint" id="pass-hint">This encrypts your brain (AES-256-GCM). If you forget it, nobody can recover the data — not even us. There is no server.</p>
+    </div>
+    <p id="lock-error" class="error" role="alert"></p>
+    <p class="offline-badge"><span class="dot"></span> Fully offline capable · No telemetry · No account</p>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <aside class="side">
+    <div class="brand"><img src="icon.svg" alt=""><div><b>Nirala</b><small id="mode-label">Offline brain</small></div></div>
+    <nav id="nav">
+      <button data-view="chat" class="active">Chat</button>
+      <button data-view="memory">Memory</button>
+      <button data-view="timeline">Timeline</button>
+      <button data-view="journal">Journal</button>
+      <button data-view="models">Brain &amp; Models</button>
+      <button data-view="agent">Agent</button>
+      <button data-view="privacy">Privacy</button>
+    </nav>
+    <div class="side-foot">
+      <span class="offline-badge"><span class="dot"></span><span id="net-label">Offline ready</span></span>
+      <button id="btn-lock" class="ghost">Lock</button>
+    </div>
+  </aside>
+
+  <main>
+    <section id="view-chat" class="view active">
+      <header class="chat-head">
+        <div class="avatar" id="avatar" aria-hidden="true"><span class="face"></span></div>
+        <div><h2 id="companion-name">Nirala</h2><p id="mood-label">Here with you · AI companion, not a human</p></div>
+        <label class="switch"><input type="checkbox" id="vent-toggle"> Vent mode</label>
+        <button id="btn-lang" class="ghost">বাংলা</button>
+        <button id="btn-theme" class="ghost">Theme</button>
+      </header>
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <div id="question-card" class="question" hidden>
+        <p id="question-text"></p>
+        <div><button id="q-answer" class="primary">Answer</button><button id="q-skip" class="ghost">Skip</button></div>
+      </div>
+      <form id="composer">
+        <button type="button" id="btn-voice" class="ghost" aria-label="Voice input">Mic</button>
+        <input id="input" placeholder="Talk to Nirala… (try: my name is …, I feel lonely)" autocomplete="off">
+        <button class="primary" type="submit">Send</button>
+      </form>
+    </section>
+
+    <section id="view-memory" class="view">
+      <h2>What I remember about you</h2>
+      <p class="hint">Sharp, structured, and yours. Edit or delete anything. Stored only in your encrypted brain.</p>
+      <input id="memory-search" placeholder="Search memories…">
+      <div id="memory-list"></div>
+      <form id="memory-add">
+        <select id="mem-cat"></select>
+        <input id="mem-key" placeholder="Key (e.g. favourite song)">
+        <input id="mem-value" placeholder="Value" required>
+        <button class="primary">Remember</button>
+      </form>
+    </section>
+
+    <section id="view-timeline" class="view">
+      <h2>Timeline</h2><p class="hint">Memories, journal and check-ins over time.</p>
+      <div id="timeline-list"></div>
+    </section>
+
+    <section id="view-journal" class="view">
+      <h2>Journal &amp; check-in</h2>
+      <div class="card">
+        <label>Today's mood <b id="mood-val">6</b>/10</label>
+        <input type="range" id="mood-range" min="1" max="10" value="6">
+        <input id="checkin-note" placeholder="One line about today (optional)">
+        <button id="btn-checkin" class="primary">Check in</button>
+        <span id="streak" class="hint"></span>
+      </div>
+      <form id="journal-add" class="card">
+        <textarea id="journal-text" rows="4" placeholder="Write freely. Only you can read this."></textarea>
+        <button class="primary">Save journal entry</button>
+      </form>
+      <div id="journal-list"></div>
+      <div class="card crisis">
+        <h3>If things feel unbearable</h3>
+        <p>Kaan Pete Roi: <b>09612-119911</b> (every day 3pm–3am) · Emergency: <b>999</b> · NIMH Dhaka: 02-9118171</p>
+        <p class="hint">Nirala is an AI companion, not a therapist.</p>
+      </div>
+    </section>
+
+    <section id="view-models" class="view">
+      <h2>Brain &amp; models</h2>
+      <p class="hint">Runs on any hardware. Start offline, upgrade when ready. Models download once, then run locally forever.</p>
+      <div id="tier-list"></div>
+      <div class="card">
+        <h3>Local model connection</h3>
+        <label>Provider <select id="provider"></select></label>
+        <label>Endpoint (localhost only) <input id="endpoint" value="http://127.0.0.1:11434/v1"></label>
+        <label>Model <input id="model" value="llama3.2:3b"></label>
+        <div class="row">
+          <button id="btn-test-model" class="ghost">Test connection</button>
+          <button id="btn-use-model" class="primary">Use local model</button>
+          <button id="btn-use-offline" class="ghost">Use offline brain</button>
+        </div>
+        <p id="model-status" class="hint">Offline brain active. No download needed.</p>
+        <h4>Download a model (one time)</h4>
+        <ol>
+          <li>Install Ollama (free) from its official site, or LM Studio / llama.cpp.</li>
+          <li>Pick a size by your RAM above, e.g. <code>ollama pull llama3.2:3b</code> (~2 GB, 8 GB RAM) or <code>ollama pull llama3.1:8b</code> (~4.7 GB, 16 GB RAM).</li>
+          <li>Come back here, Test connection, then Use local model. After download it works fully offline; interrupted downloads resume by re-running the same pull command.</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h3>Your .brain file</h3>
+        <p class="hint">Copy this single encrypted file to any PC or phone, then Restore on first run. Sync is by file copy only — never cloud.</p>
+        <div class="row">
+          <button id="btn-backup" class="primary">Download .brain backup</button>
+          <button id="btn-restore2" class="ghost">Restore .brain</button>
+          <input type="file" id="restore-file2" accept=".brain,.json,application/json" hidden>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-agent" class="view">
+      <h2>Agent mode</h2>
+      <p class="hint">Like Antigravity, but local and guarded: only folders you grant, diff approval before edits, risky commands need approval, destructive commands blocked, secret files never opened. Shares memory with chat only with your consent toggles.</p>
+      <div class="card">
+        <div class="row">
+          <button id="btn-grant" class="primary">Grant a folder</button>
+          <span id="grant-label" class="hint">No folder granted. Nirala cannot see your files.</span>
+        </div>
+        <input id="agent-search" placeholder="Search code in granted folder…">
+        <div id="agent-files"></div>
+      </div>
+      <div class="card">
+        <h3>Task</h3>
+        <div class="row"><input id="agent-goal" placeholder="Goal, e.g. fix the login bug"><button id="btn-plan" class="primary">Plan</button></div>
+        <div id="agent-todos"></div>
+      </div>
+      <div class="card">
+        <h3>Edit with diff approval</h3>
+        <input id="agent-path" placeholder="File path inside granted folder">
+        <textarea id="agent-old" rows="4" placeholder="Current content (load from file list)"></textarea>
+        <textarea id="agent-new" rows="4" placeholder="Proposed new content"></textarea>
+        <div class="row"><button id="btn-diff" class="ghost">Show diff</button><button id="btn-apply" class="primary">Approve &amp; apply</button><button id="btn-undo" class="ghost">Undo last edit</button></div>
+        <pre id="agent-diff"></pre>
+      </div>
+      <div class="card">
+        <h3>Terminal / Git / build</h3>
+        <p class="hint">Browser/PWA cannot run terminal commands. Nirala classifies risk and prepares the exact command; run it in your terminal or the desktop app. Git status/diff/commit help included.</p>
+        <div class="row"><input id="agent-cmd" placeholder="e.g. git status, npm test, git push"><button id="btn-cmd" class="primary">Check command</button></div>
+        <p id="cmd-result" class="hint"></p>
+        <div class="row">
+          <button class="ghost" data-cmd="git status">git status</button>
+          <button class="ghost" data-cmd="git diff">git diff</button>
+          <button class="ghost" data-cmd="npm test">npm test</button>
+        </div>
+      </div>
+      <div class="card"><h3>Activity</h3><div id="agent-activity"></div></div>
+    </section>
+
+    <section id="view-privacy" class="view">
+      <h2>Privacy</h2>
+      <div class="card">
+        <p><b>Data never leaves this device.</b> No cloud, no account, no telemetry, no ads. The only optional network call is to a localhost model you configure yourself — cloud endpoints are refused in code.</p>
+        <label>Auto-lock after (minutes) <input id="autolock" type="number" min="1" max="120" value="15"></label>
+        <label class="switch"><input type="checkbox" id="ask-questions" checked> Gently ask me things over time</label>
+        <h3>Online research (optional)</h3>
+        <p class="hint">Off by default. When on, Nirala can look up a topic online only with your consent each time. Queries contain only the topic — personal/brain data is stripped and never sent. Type <code>/research topic</code> in chat.</p>
+        <label class="switch"><input type="checkbox" id="online-toggle"> Allow online research</label>
+        <h3>What Nirala may learn</h3>
+        <div id="consent-list"></div>
+        <h3>Proactive messages</h3>
+        <p class="hint">Nirala can message you first — good morning/night, check-ins, follow-ups, miss-you after silence. All local, no server push. Works while the app is open or installed.</p>
+        <label class="switch"><input type="checkbox" id="pro-enabled" checked> Let Nirala message me first</label>
+        <label>Frequency <select id="pro-freq"><option value="low">Low (daily)</option><option value="normal">Normal</option><option value="high">High</option></select></label>
+        <label>Quiet hours from <input id="pro-quiet-start" type="number" min="0" max="23" value="23"></label>
+        <label>Quiet hours until <input id="pro-quiet-end" type="number" min="0" max="23" value="7"></label>
+        <div id="pro-cats"></div>
+        <div class="row">
+          <button id="btn-notify" class="ghost">Enable notifications</button>
+          <button id="btn-snooze" class="ghost">Snooze 4 hours</button>
+          <button id="btn-pause" class="ghost">Pause proactive</button>
+        </div>
+        <div class="row">
+          <button id="btn-export" class="ghost">Export memories (JSON)</button>
+          <button id="btn-panic" class="danger">Panic delete everything</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

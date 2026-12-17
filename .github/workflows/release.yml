@@ -1,0 +1,45 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build portable Windows .exe (unsigned)
+        working-directory: desktop
+        run: |
+          npm install
+          npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nirala-windows-exe
+          path: desktop/dist/*.exe
+  release:
+    needs: windows-exe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - uses: actions/download-artifact@v4
+        with:
+          name: nirala-windows-exe
+          path: release-assets
+      - name: Package source tarball + checksums
+        run: |
+          mkdir -p release-assets
+          tar --exclude=.git --exclude=release-assets -czf release-assets/nirala-${{ github.ref_name }}.tar.gz .
+          cd release-assets && sha256sum * > SHA256SUMS.txt && ls -la
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

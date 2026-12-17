@@ -1,0 +1,12 @@
+{
+  "name": "nirala",
+  "version": "1.0.0",
+  "description": "Nirala — fully private, local-first AI companion for PC and phone. Encrypted .brain memory vault, offline brain, local LLM tiers, proactive mutual-friend dynamics.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/core.test.js",
+    "lint": "node --check src/core.js && node --check public/app.js && node --check public/core.js && node --check scripts/serve.js && node --check desktop/main.js",
+    "start": "node scripts/serve.js"
+  },
+  "engines": { "node": ">=20" }
+}

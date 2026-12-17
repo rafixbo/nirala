@@ -1,0 +1,43 @@
+:root{--bg:#0d1020;--panel:#161b33;--panel2:#1e2547;--text:#eef1ff;--muted:#a7b0d8;--accent:#ff7aa8;--accent2:#7c9cff;--mint:#5eead4;--danger:#ff5d73;--border:#2a3260}
+html[data-theme="light"]{--bg:#f4f6ff;--panel:#ffffff;--panel2:#eef1ff;--text:#171c33;--muted:#55608f;--border:#d6dcff}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,"Noto Sans Bengali","Hind Siliguri",sans-serif;background:radial-gradient(900px 500px at 15% -10%,#2b2a63,transparent),var(--bg);color:var(--text);min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--border);background:var(--panel2);border-radius:12px;padding:10px 16px;min-height:44px}
+button.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;border:0;font-weight:700}
+button.ghost{background:transparent}button.danger{background:var(--danger);color:#fff;border:0}
+button.big{display:block;width:100%;margin:10px 0;padding:14px}
+input,select,textarea{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:12px;width:100%}
+label{display:block;margin:12px 0}.hint{color:var(--muted);font-size:.92rem}.error{color:var(--danger);min-height:1.2em}
+.lock{display:grid;place-items:center;min-height:100vh;padding:20px}
+.lock-card{width:min(440px,100%);background:var(--panel);border:1px solid var(--border);border-radius:24px;padding:32px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.logo{width:88px;height:88px}.tag{color:var(--muted)}
+.offline-badge{color:var(--mint);font-size:.9rem}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mint);margin-right:6px}
+#app{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
+.side{background:var(--panel);border-right:1px solid var(--border);padding:20px;display:flex;flex-direction:column;gap:18px}
+.brand{display:flex;gap:12px;align-items:center}.brand img{width:44px;height:44px}.brand small{display:block;color:var(--muted)}
+nav{display:grid;gap:8px}nav button{text-align:left;background:transparent;border:0}nav button.active{background:var(--panel2);font-weight:700}
+.side-foot{margin-top:auto;display:grid;gap:10px}
+main{padding:24px;max-width:980px;width:100%;margin:0 auto}
+.view{display:none}.view.active{display:block}
+.chat-head{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.chat-head h2{margin:0}.chat-head p{margin:2px 0;color:var(--muted)}
+.avatar{width:58px;height:58px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;animation:breathe 3.2s ease-in-out infinite}
+.face{width:34px;height:20px;border-bottom:4px solid #fff;border-radius:50%;position:relative}
+.face:before,.face:after{content:"";position:absolute;top:-14px;width:7px;height:7px;border-radius:50%;background:#fff}
+.face:before{left:3px}.face:after{right:3px}
+@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+.messages{display:grid;gap:12px;margin:22px 0;min-height:46vh}
+.msg{max-width:78%;padding:13px 16px;border-radius:18px;line-height:1.55;white-space:pre-wrap}
+.msg.user{justify-self:end;background:linear-gradient(135deg,var(--accent2),#5b7cff);color:#fff;border-bottom-right-radius:6px}
+.msg.assistant{justify-self:start;background:var(--panel);border:1px solid var(--border);border-bottom-left-radius:6px}
+.msg .learned{display:block;margin-top:8px;font-size:.85rem;color:var(--mint)}
+#composer{display:flex;gap:10px}#composer input{flex:1}
+.question{background:var(--panel);border:1px dashed var(--accent);border-radius:16px;padding:16px;margin:14px 0}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:20px;margin:16px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.mem,.tl,.jr{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:14px 16px;margin:10px 0}
+.mem b{color:var(--accent)}.mem small,.tl small{color:var(--muted);display:block}
+#memory-add{display:grid;grid-template-columns:160px 1fr 1fr auto;gap:10px;margin-top:16px}
+.switch{display:flex;gap:8px;align-items:center}.switch input{width:auto}
+code{background:var(--panel2);padding:2px 7px;border-radius:7px}
+@media(max-width:760px){#app{grid-template-columns:1fr}.side{flex-direction:row;flex-wrap:wrap;align-items:center}nav{display:flex;flex-wrap:wrap}.side-foot{margin:0}.msg{max-width:92%}#memory-add{grid-template-columns:1fr}main{padding:16px}}
